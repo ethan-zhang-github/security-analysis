@@ -20,7 +20,7 @@ class TestDataFetcher(unittest.TestCase):
                 'Total Liabilities Net Minority Interest'
             ],
             columns=['2026-03-31'],
-            data=[[100.0], [40.0], [30.0], [20.0], [60.0]]
+            data=[[100000000.0], [40000000.0], [30000000.0], [20000000.0], [60000000.0]]
         )
         mock_ticker.quarterly_balance_sheet = mock_balance_sheet
         
