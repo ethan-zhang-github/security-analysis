@@ -119,4 +119,60 @@ class TestDataFetcher(unittest.TestCase):
         self.assertEqual(data['ticker'], "TEST")
         self.assertEqual(data['treasury_yield'], 4.25)
 
+    @patch('yfinance.Ticker')
+    def test_get_financial_data_with_debt_metrics(self, mock_ticker_class):
+        # 模拟两次 Ticker 调用，分别对应股票和美债
+        mock_stock_ticker = MagicMock()
+        mock_tnx_ticker = MagicMock()
+        
+        def side_effect(symbol):
+            if symbol == "^TNX":
+                return mock_tnx_ticker
+            return mock_stock_ticker
+            
+        mock_ticker_class.side_effect = side_effect
+        
+        # 模拟股票的资产负债表与股价
+        mock_stock_ticker.quarterly_balance_sheet = pd.DataFrame(
+            index=[
+                'Total Current Assets', 'Total Liabilities Net Minority Interest',
+                'Total Assets', 'Goodwill And Other Intangible Assets', 'Total Current Liabilities'
+            ],
+            columns=['2026-03-31'],
+            data=[[100000000.0], [50000000.0], [200000000.0], [20000000.0], [40000000.0]]
+        )
+        mock_stock_ticker.info = {
+            'longName': 'Stock Company',
+            'currentPrice': 10.0,
+            'sharesOutstanding': 10000000
+        }
+        
+        # 模拟年度损益表
+        mock_income = pd.DataFrame(
+            index=['EBIT', 'Interest Expense', 'Diluted EPS'],
+            columns=['2025-12-31', '2024-12-31', '2023-12-31', '2022-12-31'],
+            data=[
+                [40000000.0, 30000000.0, 20000000.0, 10000000.0],
+                [5000000.0, 4000000.0, 3000000.0, 2000000.0],
+                [1.0, 0.8, 0.6, 0.4]
+            ]
+        )
+        mock_stock_ticker.income_stmt = mock_income
+        
+        # 模拟 ^TNX 收益率报价为 4.0%
+        mock_tnx_ticker.info = {
+            'currentPrice': 4.0
+        }
+        
+        data = get_financial_data("TEST")
+        
+        self.assertEqual(data['total_assets'], 200.0) # 200000000 / 1000000 = 200.0
+        self.assertEqual(data['intangibles'], 20.0) # 20000000 / 1000000 = 20.0
+        self.assertEqual(data['current_liabilities'], 40.0) # 40000000 / 1000000 = 40.0
+        
+        # 检查年度损益表中最新年的 EBIT 与利息支出 (最新年 Y1)
+        self.assertEqual(data['annual_income_stmt'][0]['ebit'], 40.0) # 40000000 / 1000000 = 40.0
+        self.assertEqual(data['annual_income_stmt'][0]['interest_expense'], 5.0) # 5000000 / 1000000 = 5.0
+
+
 

@@ -65,12 +65,16 @@ def get_financial_data(ticker_symbol):
                 non_rec_calc = non_rec
                 
             eps = get_series_val(['Diluted EPS', 'Basic EPS'])
+            ebit = get_series_val(['EBIT', 'Operating Income'])
+            interest = get_series_val(['Interest Expense', 'Interest Expense Non Operating'], default=0.0)
             
             annual_data.append({
                 'year': str(col),
                 'net_income': net_inc / 1000000.0,
                 'non_recurring': non_rec_calc / 1000000.0,
-                'eps': eps
+                'eps': eps,
+                'ebit': ebit / 1000000.0,
+                'interest_expense': interest / 1000000.0
             })
             
     return {
@@ -84,7 +88,13 @@ def get_financial_data(ticker_symbol):
         'market_cap': float(market_cap) / 1000000.0 if market_cap else 0.0, # 统一以百万为单位
         'current_price': float(price) if price else 0.0,
         'annual_income_stmt': annual_data,
-        'treasury_yield': treasury_yield
+        'treasury_yield': treasury_yield,
+        
+        # 新增的负债安全分析科目
+        'total_assets': get_row_value(bs, ['Total Assets']) / 1000000.0,
+        'intangibles': get_row_value(bs, ['Goodwill And Other Intangible Assets', 'Goodwill', 'Intangible Assets', 'Other Intangible Assets'], default=0.0) / 1000000.0,
+        'current_liabilities': get_row_value(bs, ['Total Current Liabilities', 'Current Liabilities']) / 1000000.0
     }
+
 
 
