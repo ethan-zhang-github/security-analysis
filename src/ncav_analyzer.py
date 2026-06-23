@@ -288,6 +288,84 @@ gantt
 ```"""
     return chart
 
+def calculate_debt_metrics(data):
+    """
+    根据资产负债表与损益表，计算短期流动性、中期收益保障、长期实体资产防线等债务安全指标
+    并划分财务安全等级
+    """
+    tc = data.get('total_current_assets', 0.0)
+    cash = data.get('cash_equiv', 0.0)
+    rec = data.get('receivables', 0.0)
+    inv = data.get('inventory', 0.0)
+    total_liab = data.get('total_liabilities', 0.0)
+    total_assets = data.get('total_assets', 0.0)
+    intangibles = data.get('intangibles', 0.0)
+    curr_liab = data.get('current_liabilities', 0.0)
+    
+    # 1. 短期流动性
+    current_ratio = tc / curr_liab if curr_liab > 0 else 999.0
+    quick_ratio = (cash + rec) / curr_liab if curr_liab > 0 else 999.0
+    
+    # 2. 中期收益保障 (利息保障倍数，取最近一年)
+    stmt = data.get('annual_income_stmt', [])
+    if stmt and len(stmt) > 0:
+        latest_year_data = stmt[0]
+        ebit = latest_year_data.get('ebit', 0.0)
+        interest = latest_year_data.get('interest_expense', 0.0)
+        interest_coverage = ebit / interest if interest > 0 else (999.0 if ebit >= 0 else -999.0)
+    else:
+        interest_coverage = 999.0
+        
+    # 3. 长期资产防线
+    tangible_net_worth = total_assets - intangibles - total_liab
+    debt_to_tangible_ratio = total_liab / tangible_net_worth if tangible_net_worth > 0 else 999.0
+    
+    # 4. 状态划分
+    if tangible_net_worth <= 0 or interest_coverage < 1.0 or current_ratio < 1.0:
+        status = "高危债务危机(Tier 4)"
+    elif interest_coverage >= 4.0 and current_ratio >= 2.0:
+        if debt_to_tangible_ratio <= 0.5:
+            status = "财务坚如磐石(Tier 1)"
+        else:
+            status = "财务稳健(Tier 2)"
+    elif current_ratio >= 1.0 and interest_coverage >= 1.0:
+        status = "防线薄弱(Tier 3)"
+    else:
+        status = "高危债务危机(Tier 4)"
+        
+    return {
+        'ticker': data['ticker'],
+        'company_name': data['company_name'],
+        'total_assets': total_assets,
+        'intangibles': intangibles,
+        'tangible_assets': total_assets - intangibles,
+        'total_liabilities': total_liab,
+        'current_liabilities': curr_liab,
+        'tangible_net_worth': tangible_net_worth,
+        'interest_coverage': round(interest_coverage, 2),
+        'current_ratio': round(current_ratio, 2),
+        'quick_ratio': round(quick_ratio, 2),
+        'debt_to_tangible_ratio': round(debt_to_tangible_ratio, 2),
+        'status': status
+    }
+
+def generate_debt_chart(total_assets, intangibles, total_liabilities, tangible_net_worth):
+    """
+    生成资产水分剖离的 Mermaid graph TD 结构图
+    """
+    tangible_assets = total_assets - intangibles
+    chart = f"""```mermaid
+graph TD
+    A["总资产: {total_assets:.2f}M"] --> B["无形资产/商誉: {intangibles:.2f}M"]
+    A --> C["有形资产: {tangible_assets:.2f}M"]
+    C --> D["总负债: {total_liabilities:.2f}M"]
+    C --> E["有形净资产 (安全垫): {tangible_net_worth:.2f}M"]
+    
+    style B fill:#ffcccc,stroke:#333,stroke-width:2px
+    style E fill:#ccffcc,stroke:#333,stroke-width:2px
+```"""
+    return chart
+
 def run_analysis(ticker_symbol, mode="ncav"):
     """
     运行分析流程，获取财务数据，根据 mode 计算指标并生成对应的 Markdown 报告
@@ -297,7 +375,59 @@ def run_analysis(ticker_symbol, mode="ncav"):
     out_dir = "20_案例分析"
     os.makedirs(out_dir, exist_ok=True)
     
-    if mode == "valuation":
+    if mode == "debt":
+        metrics = calculate_debt_metrics(raw_data)
+        template_path = "20_案例分析/_template_debt.md"
+        if not os.path.exists(template_path):
+            print(f"错误: 在 {template_path} 未找到模板文件")
+            return
+            
+        with open(template_path, "r", encoding="utf-8") as f:
+            content = f.read()
+            
+        chart = generate_debt_chart(
+            metrics['total_assets'], 
+            metrics['intangibles'], 
+            metrics['total_liabilities'], 
+            metrics['tangible_net_worth']
+        )
+        
+        # 计算百分比
+        ta = metrics['total_assets']
+        intangibles_pct = (metrics['intangibles'] / ta * 100.0) if ta > 0 else 0.0
+        tangible_assets_pct = (metrics['tangible_assets'] / ta * 100.0) if ta > 0 else 0.0
+        liabilities_pct = (metrics['total_liabilities'] / ta * 100.0) if ta > 0 else 0.0
+        
+        replacements = {
+            '${ticker}': metrics['ticker'],
+            '${company_name}': metrics['company_name'],
+            '${analysis_date}': str(date.today()),
+            '${interest_coverage}': f"{metrics['interest_coverage']:.2f}",
+            '${current_ratio}': f"{metrics['current_ratio']:.2f}",
+            '${quick_ratio}': f"{metrics['quick_ratio']:.2f}",
+            '${tangible_net_worth}': f"{metrics['tangible_net_worth']:.2f}",
+            '${debt_to_tangible}': f"{metrics['debt_to_tangible_ratio']:.2f}",
+            '${status}': metrics['status'],
+            '${mermaid_chart}': chart,
+            '${total_assets}': f"{metrics['total_assets']:.2f}",
+            '${intangibles}': f"{metrics['intangibles']:.2f}",
+            '${intangibles_pct}': f"{intangibles_pct:.1f}",
+            '${tangible_assets}': f"{metrics['tangible_assets']:.2f}",
+            '${tangible_assets_pct}': f"{tangible_assets_pct:.1f}",
+            '${total_liabilities}': f"{metrics['total_liabilities']:.2f}",
+            '${liabilities_pct}': f"{liabilities_pct:.1f}"
+        }
+        
+        rendered = content
+        for k, v in replacements.items():
+            rendered = rendered.replace(k, v)
+            
+        out_file = os.path.join(out_dir, f"{date.today()}_{ticker_symbol}_债务分析.md")
+        with open(out_file, "w", encoding="utf-8") as f:
+            f.write(rendered)
+        print(f"债务安全分析完成。报告已生成至: {out_file}")
+        
+    elif mode == "valuation":
         metrics = calculate_valuation_metrics(raw_data)
         template_path = "20_案例分析/_template_valuation.md"
         if not os.path.exists(template_path):
@@ -432,7 +562,7 @@ def run_analysis(ticker_symbol, mode="ncav"):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="格雷厄姆价值投资分析器")
     parser.add_argument("--ticker", required=True, help="股票代码 (例如 INTC)")
-    parser.add_argument("--mode", default="ncav", choices=["ncav", "earning", "valuation"], help="分析模式: ncav(捡烟蒂)、earning(真实盈利) 或 valuation(内在价值)")
+    parser.add_argument("--mode", default="ncav", choices=["ncav", "earning", "valuation", "debt"], help="分析模式: ncav(捡烟蒂)、earning(真实盈利)、valuation(内在价值) 或 debt(债务安全)")
     args = parser.parse_args()
     run_analysis(args.ticker, args.mode)
 

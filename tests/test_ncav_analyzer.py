@@ -83,4 +83,39 @@ class TestNCAVAnalyzer(unittest.TestCase):
         # 低估率 <= 0.67 -> 极度低估(黄金安全边际)
         self.assertEqual(metrics['status'], '极度低估(黄金安全边际)')
 
+    def test_calculate_debt_metrics(self):
+        from src.ncav_analyzer import calculate_debt_metrics
+        annual_data = [
+            {'net_income': 100.0, 'non_recurring': 0.0, 'eps': 2.0, 'ebit': 50.0, 'interest_expense': 10.0},
+            {'net_income': 80.0, 'non_recurring': 0.0, 'eps': 1.6, 'ebit': 40.0, 'interest_expense': 10.0},
+            {'net_income': 80.0, 'non_recurring': 0.0, 'eps': 1.6, 'ebit': 40.0, 'interest_expense': 10.0},
+            {'net_income': 80.0, 'non_recurring': 0.0, 'eps': 1.6, 'ebit': 40.0, 'interest_expense': 10.0}
+        ]
+        raw_data = {
+            'ticker': 'TEST',
+            'company_name': 'Test Company',
+            'current_price': 10.0,
+            'annual_income_stmt': annual_data,
+            'total_current_assets': 100.0,
+            'cash_equiv': 40.0,
+            'receivables': 20.0,
+            'total_liabilities': 60.0,
+            'total_assets': 200.0,
+            'intangibles': 20.0,
+            'current_liabilities': 40.0
+        }
+        
+        metrics = calculate_debt_metrics(raw_data)
+        # 利息保障 = 50.0 / 10.0 = 5.0
+        self.assertEqual(metrics['interest_coverage'], 5.0)
+        # 流动比率 = 100.0 / 40.0 = 2.5
+        self.assertEqual(metrics['current_ratio'], 2.5)
+        # 有形净资产 = 200.0 - 20.0 (商誉) - 60.0 (负债) = 120.0
+        self.assertEqual(metrics['tangible_net_worth'], 120.0)
+        # 负债/有形净资产 = 60.0 / 120.0 = 0.5
+        self.assertEqual(metrics['debt_to_tangible_ratio'], 0.5)
+        # 满足 Tier 1 全部条件：IC>=4, CR>=2, D/T<=0.5 -> Tier 1
+        self.assertEqual(metrics['status'], '财务坚如磐石(Tier 1)')
+
+
 
