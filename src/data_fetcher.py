@@ -2,6 +2,16 @@ import yfinance as yf
 import pandas as pd
 
 def get_financial_data(ticker_symbol):
+    # 动态拉取十年期美债利率 Y (即 ^TNX)
+    try:
+        tnx = yf.Ticker("^TNX")
+        tnx_price = tnx.info.get('currentPrice', None)
+        # TNX报价形式一般为 4.25 代表 4.25%
+        treasury_yield = float(tnx_price) if tnx_price is not None else 4.5
+    except Exception:
+        # 如果网络故障，默认回退到 4.5%
+        treasury_yield = 4.5
+
     ticker = yf.Ticker(ticker_symbol)
     bs = ticker.quarterly_balance_sheet
     income_stmt = ticker.income_stmt
@@ -73,6 +83,8 @@ def get_financial_data(ticker_symbol):
         'total_liabilities': get_row_value(bs, ['Total Liabilities Net Minority Interest', 'Total Liabilities']) / 1000000.0,
         'market_cap': float(market_cap) / 1000000.0 if market_cap else 0.0, # 统一以百万为单位
         'current_price': float(price) if price else 0.0,
-        'annual_income_stmt': annual_data
+        'annual_income_stmt': annual_data,
+        'treasury_yield': treasury_yield
     }
+
 
