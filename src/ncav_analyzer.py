@@ -176,6 +176,118 @@ def generate_earning_chart(details):
     chart += "```"
     return chart
 
+def calculate_valuation_metrics(data):
+    """
+    根据历史年化复合增长率(CAGR)及动态美债无风险利率计算格雷厄姆每股内在价值及安全边际
+    """
+    stmt = data.get('annual_income_stmt', [])
+    price = data.get('current_price', 0.0)
+    y_rate = data.get('treasury_yield', 4.5)
+    
+    if not stmt or len(stmt) < 4:
+        return {
+            'ticker': data['ticker'],
+            'company_name': data['company_name'],
+            'current_price': price,
+            'avg_eps': 0.0,
+            'default_g': 0.0,
+            'treasury_y': y_rate,
+            'graham_value': 0.0,
+            'undervaluation_ratio': 999.0,
+            'status': '数据不足'
+        }
+    
+    eps_list = [s['eps'] if s['eps'] is not None else 0.0 for s in stmt]
+    avg_eps = sum(eps_list) / 4.0
+    
+    # 估算 CAGR = (EPS_Y1 / EPS_Y4) ** (1/3) - 1.0 (Y1为最新, Y4为4年前)
+    eps_y1 = eps_list[0]
+    eps_y4 = eps_list[3]
+    
+    default_g = 0.0
+    if eps_y1 > 0.0 and eps_y4 > 0.0:
+        try:
+            cagr = (eps_y1 / eps_y4) ** (1.0 / 3.0) - 1.0
+            default_g = max(0.0, min(cagr * 100.0, 15.0)) # 保守限幅 [0%, 15%]
+        except Exception:
+            default_g = 0.0
+            
+    # 计算格雷厄姆修正价值
+    def calculate_value(eps, g, y):
+        if eps <= 0.0 or y <= 0.0:
+            return 0.0
+        return (eps * (8.5 + 2.0 * g) * 4.4) / y
+
+    graham_val = calculate_value(avg_eps, default_g, y_rate)
+    underval_ratio = price / graham_val if graham_val > 0.0 else 999.0
+    
+    # 状态划分
+    if graham_val <= 0.0:
+        status = "估值偏高/无价值"
+    elif underval_ratio <= 0.67:
+        status = "极度低估(黄金安全边际)"
+    elif underval_ratio <= 0.85:
+        status = "具备安全边际"
+    elif underval_ratio <= 1.15:
+        status = "估值合理"
+    else:
+        status = "估值偏高"
+        
+    return {
+        'ticker': data['ticker'],
+        'company_name': data['company_name'],
+        'current_price': price,
+        'avg_eps': round(avg_eps, 2),
+        'default_g': round(default_g, 2),
+        'treasury_y': round(y_rate, 2),
+        'graham_value': round(graham_val, 2),
+        'undervaluation_ratio': round(underval_ratio, 2),
+        'status': status
+    }
+
+def generate_sensitivity_table(avg_eps):
+    """
+    生成增长率 G 轴与利率 Y 轴的敏感度估值网格 Markdown 表格
+    """
+    g_list = [0.0, 3.0, 5.0, 8.0, 12.0]
+    y_list = [3.0, 4.0, 5.0, 6.0]
+    
+    table = "| 预期增长率 G \\ 美债收益率 Y | 3.0% | 4.0% | 5.0% | 6.0% |\n"
+    table += "| --- | --- | --- | --- | --- |\n"
+    
+    for g in g_list:
+        row = f"| **{g:.1f}%** |"
+        for y in y_list:
+            if avg_eps <= 0:
+                val = 0.0
+            else:
+                val = (avg_eps * (8.5 + 2.0 * g) * 4.4) / y
+            row += f" ${val:.2f} |"
+        table += row + "\n"
+    return table
+
+def generate_valuation_chart(price, value):
+    """
+    生成股价与内在价值对比的 Mermaid 甘特图
+    """
+    max_val = max(price, value, 1.0)
+    scale = 100.0 / max_val
+    
+    price_scaled = int(price * scale)
+    value_scaled = int(value * scale)
+    
+    chart = f"""```mermaid
+gantt
+    title 股价与内在价值对比 (相对比例)
+    dateFormat  X
+    axisFormat %s
+    
+    section 价值对比
+    格雷厄姆内在价值 : active, 0, {value_scaled}
+    当前股价 : crit, 0, {price_scaled}
+```"""
+    return chart
+
 def run_analysis(ticker_symbol, mode="ncav"):
     """
     运行分析流程，获取财务数据，根据 mode 计算指标并生成对应的 Markdown 报告
@@ -185,7 +297,45 @@ def run_analysis(ticker_symbol, mode="ncav"):
     out_dir = "20_案例分析"
     os.makedirs(out_dir, exist_ok=True)
     
-    if mode == "earning":
+    if mode == "valuation":
+        metrics = calculate_valuation_metrics(raw_data)
+        template_path = "20_案例分析/_template_valuation.md"
+        if not os.path.exists(template_path):
+            print(f"错误: 在 {template_path} 未找到模板文件")
+            return
+            
+        with open(template_path, "r", encoding="utf-8") as f:
+            content = f.read()
+            
+        chart = generate_valuation_chart(metrics['current_price'], metrics['graham_value'])
+        matrix = generate_sensitivity_table(metrics['avg_eps'])
+        
+        replacements = {
+            '${ticker}': metrics['ticker'],
+            '${company_name}': metrics['company_name'],
+            '${analysis_date}': str(date.today()),
+            '${current_price}': f"{metrics['current_price']:.2f}",
+            '${avg_eps}': f"{metrics['avg_eps']:.2f}",
+            '${default_g}': f"{metrics['default_g']:.2f}",
+            '${treasury_y}': f"{metrics['treasury_y']:.2f}",
+            '${graham_value}': f"{metrics['graham_value']:.2f}",
+            '${undervaluation_ratio}': f"{metrics['undervaluation_ratio']:.2f}",
+            '${undervaluation_ratio_pct}': f"{int(metrics['undervaluation_ratio'] * 100)}",
+            '${status}': metrics['status'],
+            '${mermaid_chart}': chart,
+            '${sensitivity_matrix}': matrix
+        }
+        
+        rendered = content
+        for k, v in replacements.items():
+            rendered = rendered.replace(k, v)
+            
+        out_file = os.path.join(out_dir, f"{date.today()}_{ticker_symbol}_估值分析.md")
+        with open(out_file, "w", encoding="utf-8") as f:
+            f.write(rendered)
+        print(f"估值分析完成。报告已生成至: {out_file}")
+        
+    elif mode == "earning":
         metrics = calculate_earning_metrics(raw_data)
         template_path = "20_案例分析/_template_earning_power.md"
         if not os.path.exists(template_path):
@@ -212,7 +362,7 @@ def run_analysis(ticker_symbol, mode="ncav"):
             '${mermaid_chart}': chart
         }
         
-        # 4年细节替换 (Y1=最新，Y4=最旧，但 details[0] 是最新，因此 details[idx] 对应 Y{idx+1})
+        # 4年细节替换
         details = metrics['details']
         if len(details) >= 4:
             for idx in range(4):
@@ -282,7 +432,8 @@ def run_analysis(ticker_symbol, mode="ncav"):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="格雷厄姆价值投资分析器")
     parser.add_argument("--ticker", required=True, help="股票代码 (例如 INTC)")
-    parser.add_argument("--mode", default="ncav", choices=["ncav", "earning"], help="分析模式: ncav(捡烟蒂) 或 earning(真实盈利能力)")
+    parser.add_argument("--mode", default="ncav", choices=["ncav", "earning", "valuation"], help="分析模式: ncav(捡烟蒂)、earning(真实盈利) 或 valuation(内在价值)")
     args = parser.parse_args()
     run_analysis(args.ticker, args.mode)
+
 

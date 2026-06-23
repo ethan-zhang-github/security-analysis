@@ -55,3 +55,32 @@ class TestNCAVAnalyzer(unittest.TestCase):
         self.assertEqual(metrics['status'], '稳定盈利型')
         self.assertAlmostEqual(metrics['graham_pe'], 16.0 / 6.6, places=2) # (2+1.8+1.6+21)/4 = 6.6. PE = 16.0 / 6.6 = 2.42
 
+    def test_calculate_valuation_metrics(self):
+        from src.ncav_analyzer import calculate_valuation_metrics
+        annual_data = [
+            {'net_income': 100.0, 'non_recurring': 0.0, 'eps': 2.0},  # Y1
+            {'net_income': 90.0, 'non_recurring': 0.0, 'eps': 1.8},   # Y2
+            {'net_income': 80.0, 'non_recurring': 0.0, 'eps': 1.6},   # Y3
+            {'net_income': 70.0, 'non_recurring': 0.0, 'eps': 1.0}    # Y4
+        ]
+        raw_data = {
+            'ticker': 'TEST',
+            'company_name': 'Test Company',
+            'current_price': 20.0,
+            'annual_income_stmt': annual_data,
+            'treasury_yield': 4.4
+        }
+        
+        metrics = calculate_valuation_metrics(raw_data)
+        # EPS CAGR = (2.0 / 1.0) ** (1/3) - 1 ≈ 25.99% -> 限制到 15.0% 增长
+        self.assertEqual(metrics['default_g'], 15.0)
+        
+        # 估值计算：Average EPS = (2+1.8+1.6+1.0)/4 = 1.6
+        # Value = 1.6 * (8.5 + 2*15.0) * 4.4 / 4.4 = 1.6 * 38.5 = 61.6
+        self.assertAlmostEqual(metrics['graham_value'], 61.6)
+        # 低估率 = 20.0 / 61.6 = 0.3246... -> round(2) = 0.32
+        self.assertAlmostEqual(metrics['undervaluation_ratio'], 0.32)
+        # 低估率 <= 0.67 -> 极度低估(黄金安全边际)
+        self.assertEqual(metrics['status'], '极度低估(黄金安全边际)')
+
+
