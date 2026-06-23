@@ -47,11 +47,21 @@ PYTHONPATH=. pytest
 ```
 
 ### 3. 一键生成个股分析报告
-输入任何您想分析的美股代码（例如英特尔 `INTC` 或微软 `MSFT`），脚本将自动获取最新季度财报并生成报告：
-```bash
-PYTHONPATH=. python src/ncav_analyzer.py --ticker INTC
-```
-运行成功后，将在 `20_案例分析/` 目录下自动生成以日期和代码命名的 Markdown 报告（例如 `2026-06-23_INTC_NCAV分析.md`）。
+输入任何您想分析的美股代码（例如英特尔 `INTC` 或苹果 `AAPL`），您可以指定不同的分析模式生成专属报告：
+* **捡烟蒂 (NCAV) 模式**：
+  ```bash
+  PYTHONPATH=. python3 src/ncav_analyzer.py --ticker INTC --mode ncav
+  ```
+* **真实盈利能力 (Earning Power) 模式**：
+  ```bash
+  PYTHONPATH=. python3 src/ncav_analyzer.py --ticker INTC --mode earning
+  ```
+* **内在价值 (Valuation) 估值模式**：
+  ```bash
+  PYTHONPATH=. python3 src/ncav_analyzer.py --ticker INTC --mode valuation
+  ```
+运行成功后，将在 `20_案例分析/` 目录下自动生成对应的 Markdown 报告（例如 `2026-06-23_INTC_估值分析.md`）。
+
 
 ---
 
@@ -75,12 +85,12 @@ PYTHONPATH=. python src/ncav_analyzer.py --ticker INTC
 - [x] **里程碑 1：捡烟蒂与资产安全边际 (NCAV)**
   * *状态*：**已完成**
   * *产出*：完成计算模型、yfinance 健壮抓取模块、自动化报告生成以及 Obsidian 联动机制。
-- [ ] **里程碑 2：真实盈利能力评估 (Earning Power)**
-  * *状态*：未开始
-  * *计划*：研究损益表的调整、剔除一次性损益，评估公司的长期真实盈利能力。
-- [ ] **里程碑 3：内在价值与估值模型**
-  * *状态*：未开始
-  * *计划*：引入格雷厄姆-多德经典估值公式，开发交互式估值计算器。
+- [x] **里程碑 2：真实盈利能力评估 (Earning Power)**
+  * *状态*：**已完成**
+  * *产出*：实现损益表非经常性项目扣除、盈利变异系数 (CV) 及 Trend 趋势计算，配置 Obsidian 盈利观测看板。
+- [x] **里程碑 3：内在价值与估值模型**
+  * *状态*：**已完成**
+  * *产出*：动态拉取十年期美债利率，使用格雷厄姆 1974 年利率修正估值公式，生成增长率/利率敏感度分析表格，并接入估值对比看板。
 - [ ] **里程碑 4：债务与财务安全边界**
   * *状态*：未开始
   * *计划*：评估高利息环境下的偿债能力，完善投资组合安全边际看板。
