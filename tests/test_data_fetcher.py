@@ -41,3 +41,45 @@ class TestDataFetcher(unittest.TestCase):
         self.assertEqual(data['inventory'], 20.0)
         self.assertEqual(data['total_liabilities'], 60.0)
         self.assertEqual(data['market_cap'], 50.0) # 2.0 * 25000000 / 1000000 (股价*股本)
+
+    @patch('yfinance.Ticker')
+    def test_get_financial_data_with_income(self, mock_ticker_class):
+        mock_ticker = MagicMock()
+        mock_ticker_class.return_value = mock_ticker
+        
+        # 模拟 Balance Sheet
+        mock_ticker.quarterly_balance_sheet = pd.DataFrame(
+            index=['Total Current Assets', 'Total Liabilities Net Minority Interest'],
+            columns=['2026-03-31'],
+            data=[[100000000.0], [50000000.0]]
+        )
+        
+        # 模拟 Income Statement (4个年度，数据单位需是原始美元)
+        mock_income = pd.DataFrame(
+            index=['Net Income', 'Normalized Income', 'Diluted EPS'],
+            columns=['2025-12-31', '2024-12-31', '2023-12-31', '2022-12-31'],
+            data=[
+                [120000000.0, 100000000.0, 80000000.0, 60000000.0],
+                [100000000.0, 100000000.0, 90000000.0, 50000000.0], # 特别设置 Normalized Income
+                [3.0, 2.5, 2.0, 1.5]
+            ]
+        )
+        mock_ticker.income_stmt = mock_income
+        
+        mock_ticker.info = {
+            'longName': 'Test Company',
+            'currentPrice': 30.0,
+            'sharesOutstanding': 10000000
+        }
+        
+        data = get_financial_data("TEST")
+        
+        # 验证损益数据存在且单位换算正确 (统一为百万)
+        self.assertIn('annual_income_stmt', data)
+        self.assertEqual(len(data['annual_income_stmt']), 4)
+        self.assertEqual(data['annual_income_stmt'][0]['net_income'], 120.0)
+        # non_recurring = net_income - normalized_income = 120 - 100 = 20
+        self.assertEqual(data['annual_income_stmt'][0]['non_recurring'], 20.0)
+        self.assertEqual(data['annual_income_stmt'][0]['eps'], 3.0)
+        self.assertEqual(data['current_price'], 30.0)
+

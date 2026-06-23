@@ -4,6 +4,7 @@ import pandas as pd
 def get_financial_data(ticker_symbol):
     ticker = yf.Ticker(ticker_symbol)
     bs = ticker.quarterly_balance_sheet
+    income_stmt = ticker.income_stmt
     
     # 安全获取 DataFrame 某一行的辅助方法
     def get_row_value(df, row_names, default=0.0):
@@ -24,6 +25,44 @@ def get_financial_data(ticker_symbol):
     shares = info.get('sharesOutstanding', 0)
     market_cap = price * shares if price and shares else info.get('marketCap', 0.0)
     
+    # 提取损益表 4 年的列表数据
+    annual_data = []
+    if income_stmt is not None and not income_stmt.empty:
+        cols = income_stmt.columns[:4] # 只取最近 4 年
+        for col in cols:
+            col_series = income_stmt[col]
+            
+            def get_series_val(keys, default=0.0):
+                if not isinstance(keys, list):
+                    keys = [keys]
+                for k in keys:
+                    if k in col_series.index:
+                        val = col_series[k]
+                        if hasattr(val, 'iloc'):
+                            val = val.iloc[0]
+                        return float(val) if not pd.isna(val) else default
+                return default
+            
+            # 匹配净利润、非经常性项目、EPS
+            net_inc = get_series_val(['Net Income', 'Net Income Common Stockholders'])
+            non_rec = get_series_val(['Normalized Income', 'Non Recurring Items', 'Extraordinary Items'], default=0.0)
+            
+            # 如果有 Normalized Income，非经常性项目 = Net Income - Normalized Income
+            norm_inc = get_series_val(['Normalized Income'])
+            if norm_inc != 0.0:
+                non_rec_calc = net_inc - norm_inc
+            else:
+                non_rec_calc = non_rec
+                
+            eps = get_series_val(['Diluted EPS', 'Basic EPS'])
+            
+            annual_data.append({
+                'year': str(col),
+                'net_income': net_inc / 1000000.0,
+                'non_recurring': non_rec_calc / 1000000.0,
+                'eps': eps
+            })
+            
     return {
         'ticker': ticker_symbol,
         'company_name': company_name,
@@ -32,5 +71,8 @@ def get_financial_data(ticker_symbol):
         'receivables': get_row_value(bs, ['Receivables', 'Accounts Receivable']) / 1000000.0,
         'inventory': get_row_value(bs, 'Inventory') / 1000000.0,
         'total_liabilities': get_row_value(bs, ['Total Liabilities Net Minority Interest', 'Total Liabilities']) / 1000000.0,
-        'market_cap': float(market_cap) / 1000000.0 if market_cap else 0.0 # 统一以百万为单位
+        'market_cap': float(market_cap) / 1000000.0 if market_cap else 0.0, # 统一以百万为单位
+        'current_price': float(price) if price else 0.0,
+        'annual_income_stmt': annual_data
     }
+
