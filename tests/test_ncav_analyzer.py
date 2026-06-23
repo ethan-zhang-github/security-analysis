@@ -33,3 +33,25 @@ class TestNCAVAnalyzer(unittest.TestCase):
         chart = generate_mermaid_chart(50.0, 30.0, 25.0)
         self.assertIn("gantt", chart)
         self.assertIn("当前市值", chart)
+
+    def test_calculate_earning_metrics(self):
+        from src.ncav_analyzer import calculate_earning_metrics
+        annual_data = [
+            {'net_income': 100.0, 'non_recurring': 20.0, 'eps': 2.0},  # Y1: Adj = 80.0
+            {'net_income': 90.0, 'non_recurring': 10.0, 'eps': 1.8},   # Y2: Adj = 80.0
+            {'net_income': 80.0, 'non_recurring': 0.0, 'eps': 1.6},    # Y3: Adj = 80.0
+            {'net_income': 70.0, 'non_recurring': -10.0, 'eps': 21.0}  # Y4: Adj = 80.0
+        ]
+        raw_data = {
+            'ticker': 'TEST',
+            'company_name': 'Test Company',
+            'current_price': 16.0,
+            'annual_income_stmt': annual_data
+        }
+        
+        metrics = calculate_earning_metrics(raw_data)
+        self.assertEqual(metrics['avg_net_inc'], 80.0) # 80均值
+        self.assertEqual(metrics['cv_net_income'], 0.0) # 标准差为 0
+        self.assertEqual(metrics['status'], '稳定盈利型')
+        self.assertAlmostEqual(metrics['graham_pe'], 16.0 / 6.6, places=2) # (2+1.8+1.6+21)/4 = 6.6. PE = 16.0 / 6.6 = 2.42
+
