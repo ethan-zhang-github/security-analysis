@@ -2,5 +2,5 @@ __pycache__/
 *.py[cod]
 *$py.class
 .pytest_cache/
-.obsidian/workspace.json
+.obsidian/
 .DS_Store
